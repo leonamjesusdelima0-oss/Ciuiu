@@ -1,0 +1,79 @@
+workflows:
+  ios-release:
+    name: 3105 IPA (unsigned)
+    instance_type: mac_mini_m2
+    environment:
+      xcode: 16.2
+      cocoapods: default
+    scripts:
+      - name: Build unsigned IPA
+        script: |
+          set +e
+          echo "== Inicio =="
+          pwd
+          ls -la
+          echo "== Se tiver zip do projeto dentro do repo, descompacta =="
+          for z in *.zip; do
+            if [ -e "$z" ]; then
+              echo "Descompactando $z ..."
+              unzip -o -q "$z"
+              ls -la
+            fi
+          done
+          echo "== Procurando o projeto =="
+          find . -maxdepth 6 \( -name "*.xcodeproj" -o -name "*.xcworkspace" \) -print
+          PROJECT="$(find . -maxdepth 6 -name 'ThreeOneOSFive.xcodeproj' -print | head -n 1)"
+          if [ -z "$PROJECT" ]; then
+            echo "ERRO_FINAL: ThreeOneOSFive.xcodeproj nao encontrado. Lista da raiz:"
+            ls -la
+            find . -maxdepth 3 -print | head -n 100
+            exit 1
+          fi
+          echo "PROJECT=$PROJECT"
+          cd "$(dirname "$PROJECT")"
+          pwd
+          ls -la
+          xcodebuild -version
+          echo "== Schemes que o Xcode enxerga =="
+          xcodebuild -list -project ThreeOneOSFive.xcodeproj
+          echo "== Compilando pelo scheme 3105 =="
+          BUILD_OK=0
+          if [ -f "ThreeOneOSFive.xcodeproj/xcshareddata/xcschemes/3105.xcscheme" ]; then
+            xcodebuild -project ThreeOneOSFive.xcodeproj -scheme 3105 -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$CM_BUILD_DIR/build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" IPHONEOS_DEPLOYMENT_TARGET=16.0 build > "$CM_BUILD_DIR/build.log" 2>&1
+            if [ $? -eq 0 ]; then BUILD_OK=1; fi
+          fi
+          if [ "$BUILD_OK" != "1" ]; then
+            echo "Scheme nao rolou, tentando pelo target 3105..."
+            xcodebuild -project ThreeOneOSFive.xcodeproj -target 3105 -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$CM_BUILD_DIR/build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" IPHONEOS_DEPLOYMENT_TARGET=16.0 build > "$CM_BUILD_DIR/build.log" 2>&1
+            if [ $? -eq 0 ]; then BUILD_OK=1; fi
+          fi
+          if [ "$BUILD_OK" != "1" ]; then
+            echo "ERRO_FINAL: compilacao falhou. Linhas com error:"
+            grep -n "error:" "$CM_BUILD_DIR/build.log" | head -n 100
+            echo "--- ultimas 60 linhas do log ---"
+            tail -n 60 "$CM_BUILD_DIR/build.log"
+            exit 1
+          fi
+          echo "Build OK"
+          APP="$(find "$CM_BUILD_DIR/build/Build/Products" -maxdepth 3 -name '3105.app' -print | head -n 1)"
+          if [ -z "$APP" ]; then
+            echo "ERRO_FINAL: 3105.app nao gerado."
+            find "$CM_BUILD_DIR/build/Build/Products" -maxdepth 3 -print
+            exit 1
+          fi
+          echo "APP=$APP"
+          ls -lh "$APP"
+          find "$APP" -name "*.3105" -print
+          echo "== Montando IPA =="
+          rm -rf "$CM_BUILD_DIR/Payload"
+          mkdir -p "$CM_BUILD_DIR/Payload" "$CM_BUILD_DIR/output"
+          cp -R "$APP" "$CM_BUILD_DIR/Payload/"
+          cd "$CM_BUILD_DIR"
+          zip -qry 3105.ipa Payload
+          cp 3105.ipa "$CM_BUILD_DIR/output/3105.ipa"
+          ls -lh 3105.ipa
+          echo "PRONTO - baixa em Artifacts"
+    artifacts:
+      - output/3105.ipa
+      - 3105.ipa
+      - build.log
